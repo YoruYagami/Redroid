@@ -3118,6 +3118,17 @@ def drozer_vulnscan():
     
     p_name = target_app
     print(Fore.GREEN + f"Using target app: {p_name}" + Style.RESET_ALL)
+
+    # The target app name comes from the device under test (the process list
+    # returned by `adb shell ps`), so it is untrusted input: a hostile app can
+    # set its process name to arbitrary text. Reject anything that is not a
+    # plausible Android package/process name before it is used in commands or
+    # paths.
+    if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+(?::[A-Za-z0-9_]+)?', p_name):
+        print(Fore.RED + f"❌ Invalid target app name: {p_name!r}. Package names may only "
+              "contain letters, digits, underscores, dots and an optional ':process' "
+              "suffix. Aborting scan." + Style.RESET_ALL)
+        return
     
     file_name = input("Enter the file name to store the results: ")
     f_json = file_name + ".json"
@@ -3138,17 +3149,22 @@ def drozer_vulnscan():
             cmd_str = f'run {module_and_args} {package_name}'
         else:
             cmd_str = f'run {module_and_args}'
-        
-        # Build the drozer command
-        drozer_command = f'drozer console connect -c "{cmd_str}"'
-        
+
+        # Run drozer with an argument list and no shell: the package name comes
+        # from the device under test and may contain arbitrary characters, so it
+        # must never be interpolated into a shell command string. shutil.which
+        # also resolves drozer.exe / drozer.bat on Windows (no shell lookup).
+        drozer_bin = shutil.which('drozer')
+        if not drozer_bin:
+            return '(Error: drozer not found in PATH. Make sure drozer is installed and accessible.)'
+        drozer_args = [drozer_bin, 'console', 'connect', '-c', cmd_str]
+
         try:
             process = subprocess.Popen(
-                drozer_command,
+                drozer_args,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                shell=True,
                 universal_newlines=True
             )
             stdout, stderr = process.communicate(timeout=120)
